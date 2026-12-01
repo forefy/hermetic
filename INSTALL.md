@@ -51,7 +51,7 @@ Click it. A popover opens with **Hermetic Costs** at the top; the arrow at the t
 | The agent says it is installed, but there is no button | The Desktop half is off | Capabilities, Plugins, Hermetic: switch **Desktop** on |
 | The Plugins page shows "copying…" next to Desktop | Hermes has not restarted since the install | Quit and Keep Windows, then open Hermes |
 | The button is there, but AAI or HDR asks you to restart | The backend is not loaded in this profile | Restart Hermes, and check that **Agent** is on for this profile |
-| Provider routing, the policy bar or the OpenRouter account card are missing | Costs follows the profile of the chat you are in, and that profile does not use OpenRouter | Open a chat in an OpenRouter profile, or click the profile pill next to the total to see all profiles |
+| Provider routing, the policy bar or the OpenRouter account card are missing | Costs is set to the profile of the chat you are in (the pill next to the total names it), and that profile does not use OpenRouter | Open a chat in an OpenRouter profile, or click the profile pill next to the total to go back to all profiles |
 | A bar on top says "Limited view, install hermetic on …" | The window is connected to another machine, and that machine has no Hermetic | See [Hermes on another machine](#hermes-on-another-machine) |
 | A bar on top says "Limited view of …" | The chat in front of you runs on a second connection, and this Hermes cannot let plugins reach it | See [Hermes on another machine](#hermes-on-another-machine) |
 

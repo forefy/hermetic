@@ -1706,16 +1706,26 @@ const periodHours = period => {
 }
 // One profile's part of an OpenRouter bill that covers every profile on the key: its share of their list
 // cost over the bill's window. A day's list cost is spread from session totals by replies per day, and
-// OpenRouter's day is a UTC one, so a single day says little about who spent it; today uses the last 7
-// days instead. 1 when no other profile shares the key, null when nobody has list cost in the window.
-const keyShare = (meter, period) => {
+// OpenRouter's day is a UTC one, so a single day alone says little about who spent it. Today's split
+// counts for as much of today's bill as today's list cost on the key accounts for, and the last 7 days'
+// split for the rest: a profile that began today gets what it spent, and a week-old chat that books
+// nothing today still gets its part. Without the bill, the last 7 days alone.
+// 1 when no other profile shares the key, null when nobody has list cost in the window.
+const keyShare = (meter, period, bill) => {
   if (!meter || !meter.orDaily) return 1
   const last7 = new Set(lastNDays(7))
   const start = period === 'today' ? null : accountWindowStart(period)
   const keep = d => (start ? d >= start : last7.has(d))
   const sum = map => Array.from(map.values()).filter(r => keep(r.day)).reduce((a, r) => a + num(r.cost), 0)
   const all = sum(meter.orDaily)
-  return all > 0 ? Math.min(1, sum(meter.daily) / all) : null
+  const wide = all > 0 ? Math.min(1, sum(meter.daily) / all) : null
+  if (period !== 'today' || !(bill > 0)) return wide
+  const day = lastNDays(1)[0]
+  const allDay = num((meter.orDaily.get(day) || {}).cost)
+  if (!(allDay > 0)) return wide
+  const dayShare = Math.min(1, num((meter.daily.get(day) || {}).cost) / allDay)
+  const w = Math.min(1, allDay / bill)
+  return w * dayShare + (1 - w) * (wide != null ? wide : dayShare)
 }
 // The day of the first chat on record: the loaded chats (the last 30 days) of the profiles shown, or the
 // machine's first recorded OpenRouter call of any profile, as the bill covers the whole key
@@ -1757,7 +1767,7 @@ const periodSpend = (data, account, period, scope = 'all') => {
     const v = periodBill(account, period, data)
     if (v != null) {
       if (scope === 'all') return v
-      const f = keyShare(data, period)
+      const f = keyShare(data, period, v)
       return f != null ? v * f : listCost()
     }
   }
@@ -1840,8 +1850,9 @@ function useMeterData() {
       // Hermes' own chat list stands in where there is no backend to ask
       const liveRow = off || blind ? liveChat(focusRef.current.usage, focusRef.current.id) : null
       const own = off || blind ? { route: apart ? apart.route : null, live: liveRow ? { profile: apart ? apart.target : profile, row: liveRow } : null } : null
-      // "profile": only the focused chat's profile; "all": every profile added up
-      const scope = sget('scope', 'profile') === 'all' ? 'all' : 'profile'
+      // "profile": only the focused chat's profile; "all": every profile added up, which is what a key's
+      // bill and credits cover, so it shows until the pill is clicked
+      const scope = sget('scope', 'all') === 'profile' ? 'profile' : 'all'
       const scoped = scope === 'all' ? profiles : profiles.filter(p => p.name === profile)
       const shown = scoped.length ? scoped : profiles
       // What only this window's own machine can tell is left out for a chat on another one: the app's log
@@ -4321,7 +4332,7 @@ const Body = ({ meter, prices, threshold, retries, yaml, profile, profileLabel, 
   const nonOR = acct != null && meter.orDaily && scope === 'all' ? Math.max(0, periodHermes - periodOR) : 0
   const pinfo = (meter.periods && meter.periods[period]) || {}
   const est = pinfo.estimated && pinfo.estimated.size ? Array.from(pinfo.estimated.entries()) : []
-  const frac = share ? keyShare(meter, period) : null
+  const frac = share ? keyShare(meter, period, acct) : null
   const billedPart = acct == null ? null : share ? (frac != null ? acct * frac : null) : acct + nonOR
   const headline = shown ? hermesCost : billedPart != null ? billedPart : periodHermes
   // billed minus list cost, for the same profiles the headline covers, so "Hermes" plus this adds up to it
@@ -4546,7 +4557,7 @@ const Body = ({ meter, prices, threshold, retries, yaml, profile, profileLabel, 
     el(
       'div',
       { style: { display: 'flex', alignItems: 'baseline', gap: 10, minHeight: 34, whiteSpace: 'nowrap' } },
-      el(Tip, { label: (est.length ? 'Hermes has no price for ' + est.map(([m]) => m).join(', ') + '; estimated at ' + est.map(([, how]) => how).join(', ') + '. ' : pinfo.unpriced && !headline ? 'Hermes has no price for this provider and no matching OpenRouter price was found. ' : '') + (shown ? 'List-price estimate for that day' : share ? (frac != null ? 'This profile\'s part of the OpenRouter bill (' + fmtUsd(acct) + ' for every profile on the key), by its share of their list cost' + (period === 'today' ? ' over the last 7 days, since one day\'s split is too noisy' : '') : 'No list cost on the key in this window, so this is Hermes\' own estimate') : nonOR > 0 ? 'OpenRouter bill plus the list cost of profiles billed elsewhere (' + fmtUsd(nonOR) + ')' : '') },
+      el(Tip, { label: (est.length ? 'Hermes has no price for ' + est.map(([m]) => m).join(', ') + '; estimated at ' + est.map(([, how]) => how).join(', ') + '. ' : pinfo.unpriced && !headline ? 'Hermes has no price for this provider and no matching OpenRouter price was found. ' : '') + (shown ? 'List-price estimate for that day' : share ? (frac != null ? 'This profile\'s part of the OpenRouter bill (' + fmtUsd(acct) + ' for every profile on the key), by its share of their list cost' + (period === 'today' ? ' today, and over the last 7 days for what today\'s list cost leaves unexplained' : '') : 'No list cost on the key in this window, so this is Hermes\' own estimate') : nonOR > 0 ? 'OpenRouter bill plus the list cost of profiles billed elsewhere (' + fmtUsd(nonOR) + ')' : '') },
         el('span', { style: { fontSize: 26, fontWeight: 500, letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums', flex: 'none' } }, (pinfo.unpriced && !est.length && !headline ? 'no price' : fmtUsd(headline, { approx: est.length > 0 || (!shown && ((share && frac != null && frac < 1) || nonOR > 0)) })))),
       provSplit.length > 1
         ? el(Tip, { label: 'List cost by provider: ' + provSplit.map(([k, v]) => k + ' ' + fmtUsd(v)).join(', ') }, el('span', { title: headlineLabel, style: { fontSize: 11, color: C.sub, cursor: 'help', borderBottom: '1px dotted ' + C.faint, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' } }, headlineLabel))

@@ -22,10 +22,22 @@ const cases = [
   // one on the key, so it gets the whole bill
   ['only profile on the key, chat started days ago', () =>
     periodSpend({ daily: map([[days[0], 67], [today, 1.49]]), orDaily: map([[days[0], 67], [today, 1.49]]) }, account, 'today', 'profile'), 19.94],
-  // two profiles that each spent half over the week split today's bill, whatever today's list cost says
-  ['half the key over 7 days', () =>
+  // today's list cost on the key accounts for 5 of the bill, split as today's was; the other 14.94
+  // goes by the week's split
+  ['today\'s split for what today explains, the week\'s for the rest', () =>
     periodSpend({ daily: map([[days[2], 10], [today, 0.1]]), orDaily: map([[days[2], 10], [days[3], 10], [today, 5]]) }, account, 'today', 'profile'),
-    19.94 * (10.1 / 25)],
+    0.1 + 14.94 * (10.1 / 25)],
+  // a profile that began today and did nearly all of today's spend is not diluted by the other
+  // profile's earlier week
+  ['a profile new today gets what it spent', () =>
+    periodSpend({ daily: map([[today, 3.76]]), orDaily: map([[days[1], 5.5], [today, 3.95]]) }, { today: 4.71 }, 'today', 'profile'),
+    3.76 + 0.76 * (3.76 / 9.45)],
+  // nothing booked on the key today: the week's split alone
+  ['no list cost today', () =>
+    periodSpend({ daily: map([[days[2], 10]]), orDaily: map([[days[2], 10], [days[3], 10]]) }, account, 'today', 'profile'), 19.94 / 2],
+  // today's list cost above the bill: today's split of the bill
+  ['list cost above the bill', () =>
+    periodSpend({ daily: map([[today, 30]]), orDaily: map([[days[3], 100], [today, 40]]) }, account, 'today', 'profile'), 19.94 * 0.75],
   // all profiles: the bill as it is
   ['all profiles', () => periodSpend({ daily: map([[today, 1]]), orDaily: null }, account, 'today', 'all'), 19.94],
   // nobody has list cost in the window: fall back to the profile's own estimate

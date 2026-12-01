@@ -7,7 +7,7 @@ const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url
 const grabFn = name => { const a = src.indexOf('function ' + name + '('); return src.slice(a, src.indexOf('\n}\n', a) + 2) }
 const grabConst = name => { const a = src.indexOf('const ' + name + ' = '); return src.slice(a, src.indexOf('\n}\n', a) + 2) }
 const { parseAccountLines, spendLimit } = new Function(
-  [src.match(/^const num = .*$/m)[0], src.match(/^const PERIOD_RESET = .*$/m)[0], grabConst('fmtUsd'), grabConst('money'), grabConst('fmtReset'), grabConst('billOf'), grabConst('nextReset'), grabConst('limitDays'), src.match(/^const limitTone = .*$/m)[0], grabFn('parseAccountLines'), grabFn('spendLimit')].join('\n') + '\nreturn { parseAccountLines, spendLimit }'
+  [src.match(/^const num = .*$/m)[0], src.match(/^const PERIOD_RESET = .*$/m)[0], src.match(/^const RESET_ORDER = .*$/m)[0], grabConst('fmtUsd'), grabConst('money'), grabConst('fmtReset'), grabConst('billOf'), grabConst('nextReset'), grabConst('limitDays'), src.match(/^const limitTone = .*$/m)[0], grabFn('parseAccountLines'), grabFn('spendLimit')].join('\n') + '\nreturn { parseAccountLines, spendLimit }'
 )()
 
 const lines = (left, balance) => ['📈 Account limits', 'Provider: openrouter',
@@ -48,19 +48,23 @@ const small = spendLimit(withBudgets([{ label: 'Key weekly budget', interval: 'w
 const lowOk = small.by === 'budget' && small.worst === 'bad'
 if (!lowOk) failed++
 console.log(lowOk ? 'ok  ' : 'FAIL', 'the chip warns on the budget nearest its limit', lowOk ? '' : JSON.stringify(small))
-// the view's period picks the limit that resets on it, else whichever stops requests first, and
-// total picks among what never resets
+// the view's period picks whichever has least left among the limits that reset on it or later and
+// those that never reset, and total picks among what never resets
 const keyMonthly = Object.assign(parseAccountLines(['Provider: openrouter', 'API key quota: 85% used • $29.96 of $200.00 remaining • resets monthly',
   'Credits balance: $500.00', 'API key usage: $170.04 total']), { budgets: [daily, monthly] })
 const onlyBudgets = Object.assign(parseAccountLines(['Provider: openrouter']), { budgets: [daily, monthly] })
 const byPeriod = [
   ['today shows the daily budget', withBudgets([monthly, daily]), 'today', false, { by: 'budget', interval: 'daily', canTotal: true }],
-  ['30d shows the monthly budget', withBudgets([monthly, daily]), '30d', false, { by: 'budget', interval: 'monthly' }],
-  ['7d without a weekly limit shows the one nearest to stopping requests', withBudgets([monthly, daily]), '7d', false, { by: 'budget', interval: 'daily' }],
+  ['30d shows the key cap with less left than the monthly budget', withBudgets([monthly, daily]), '30d', false, { by: 'key', interval: null, canTotal: false }],
+  ['30d shows the monthly budget when it has least left', withBudgets([{ ...monthly, spent: 290 }, daily]), '30d', false, { by: 'budget', interval: 'monthly', canTotal: true }],
+  ['7d leaves out a daily budget, which resets within it', withBudgets([monthly, daily]), '7d', false, { by: 'key', interval: null }],
+  // $150 of credits stop requests before a $500 monthly budget does
+  ['30d shows credits below the monthly budget', Object.assign(parseAccountLines(['Provider: openrouter', 'Credits balance: $150.47', 'API key usage: $623.57 total • $4.71 today • $4.77 this week • $4.71 this month']),
+    { budgets: [{ ...daily, limit: 120, spent: 4.71 }, { ...monthly, limit: 500, spent: 4.71 }] }), '30d', false, { by: 'credits', canTotal: false }],
   ['a key cap that resets monthly counts as the monthly limit', keyMonthly, '30d', false, { by: 'key', interval: 'monthly' }],
   ['total: the credits when they run out before the key cap', withBudgets([monthly, daily]), '7d', true, { by: 'key', interval: null }],
   ['total: credits, a monthly key cap is not total', keyMonthly, 'today', true, { by: 'credits' }],
-  ['total with nothing that lasts keeps the period view', onlyBudgets, '7d', true, { by: 'budget', interval: 'daily', canTotal: false }]
+  ['total with nothing that lasts keeps the period view', onlyBudgets, '7d', true, { by: 'budget', interval: 'monthly', canTotal: false }]
 ]
 for (const [name, a, period, total, want] of byPeriod) {
   const got = spendLimit(a, period, total)

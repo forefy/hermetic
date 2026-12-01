@@ -1157,11 +1157,13 @@ function parseAccountLines(lines) {
 }
 
 // What actually stops requests: the API key's cap, the prepaid credits or a workspace or guardrail
-// budget. With a period (today, 7d, 30d) the limit that resets on that period (daily, weekly, monthly)
-// comes first, else whichever has least left. total picks among the ones that never reset instead
-// (credits, a key cap without reset, lifetime budgets). Any limit close to stopping requests takes over
-// (see limitDays). canTotal: there is both kind to switch between.
+// budget. With a period (today, 7d, 30d) it is whichever has least left among the limits that can stop
+// requests within it: those that reset on that period or a longer one (daily, weekly, monthly) and those
+// that never reset, so a month shows $150 of credits before a $500 monthly budget. total picks among the
+// ones that never reset instead (credits, a key cap without reset, lifetime budgets). Any limit close to
+// stopping requests takes over (see limitDays). canTotal: switching to total shows another limit.
 const PERIOD_RESET = { today: 'daily', '7d': 'weekly', '30d': 'monthly' }
+const RESET_ORDER = { daily: 1, weekly: 2, monthly: 3 }
 // When a limit that resets on a calendar (OpenRouter's UTC day, week from Monday, month) next does
 const nextReset = interval => {
   const d = new Date()
@@ -1192,15 +1194,17 @@ function spendLimit(a, period, total) {
   const budgets = (a.budgets || []).map(b => ({ used: b.spent, cap: b.limit, left: b.limit - b.spent, by: 'budget', label: b.label, interval: b.interval, reset_at: b.reset_at }))
   const all = budgets.concat(credits ? [{ used: credits.spent, cap: credits.spent + credits.left, left: credits.left, by: 'credits' }] : [], keyLeft != null ? [{ used: a.limit - a.remaining, cap: a.limit, left: keyLeft, by: 'key', interval: a.limitReset || null }] : [])
   if (!all.length) return null
-  const want = PERIOD_RESET[period]
-  const same = all.filter(x => want && x.interval === want)
-  const lasting = all.filter(x => !x.interval || x.interval === 'lifetime')
-  const canTotal = lasting.length > 0 && lasting.length < all.length
-  const pool = total && lasting.length ? lasting : same.length ? same : all
+  const want = RESET_ORDER[PERIOD_RESET[period]]
+  const lasts = x => !x.interval || x.interval === 'lifetime'
+  const lasting = all.filter(lasts)
+  const within = all.filter(x => !want || lasts(x) || RESET_ORDER[x.interval] >= want)
+  const least = list => list.reduce((m, x) => (x.left < m.left ? x : m))
+  const inPeriod = least(within.length ? within : all)
+  const canTotal = lasting.length > 0 && least(lasting) !== inPeriod
   for (const x of all) x.days = limitDays(x, a)
   // the limit that stops requests first takes the line whatever the view, once it is close
   const urgent = all.reduce((m, x) => (x.days < m.days ? x : m))
-  const pick = limitTone(urgent.days) ? urgent : pool.reduce((m, x) => (x.left < m.left ? x : m))
+  const pick = limitTone(urgent.days) ? urgent : total && lasting.length ? least(lasting) : inPeriod
   const line = x => (x.by === 'credits' ? fmtUsd(x.left) + ' credits left'
     : x.by === 'key' ? fmtUsd(x.left) + ' left on the API key cap of $' + Math.round(x.cap) + (x.interval ? ', resets ' + x.interval : '')
     : x.label + ' ' + fmtUsd(Math.max(0, x.left)) + ' left of $' + Math.round(x.cap) + (x.reset_at ? ', resets ' + fmtReset(x.reset_at) : '')) +
@@ -4598,7 +4602,7 @@ const Body = ({ meter, prices, threshold, retries, yaml, profile, profileLabel, 
                 },
                 // a limit that resets with the view shows its spend, one that never resets what is left of it
                 lim.interval && lim.interval !== 'lifetime'
-                  ? [fmtUsd(lim.used) + ' used / $' + Math.round(lim.cap) + ' ', limWord(lim.interval)]
+                  ? [fmtUsd(lim.used) + ' used / $' + Math.round(lim.cap) + ' ', limWord(lim.interval + (lim.by === 'key' ? ' key cap' : ' budget'))]
                   : [fmtUsd(Math.max(0, lim.left)) + ' ', limWord(lim.by === 'credits' ? 'credits left' : lim.by === 'key' ? 'left on key cap' : 'budget left')]
               )
             : null

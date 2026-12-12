@@ -92,10 +92,9 @@ class Config:
         self.cfg, self.saves = cfg, 0
 
     def __enter__(self):
-        self.saved = {k: sys.modules.get(k) for k in ("hermes_cli.config", "hermes_cli.config_defaults")}
+        self.saved = {"hermes_cli.config": sys.modules.get("hermes_cli.config")}
         sys.modules["hermes_cli.config"] = types.SimpleNamespace(
-            load_config=lambda: json.loads(json.dumps(self.cfg)), load_config_readonly=lambda: self.cfg, save_config=self._save)
-        sys.modules["hermes_cli.config_defaults"] = types.SimpleNamespace(
+            load_config=lambda: json.loads(json.dumps(self.cfg)), load_config_readonly=lambda: self.cfg, save_config=self._save,
             DEFAULT_CONFIG={"auxiliary": {"title_generation": {}, "compression": {}, "web_extract": {}, "moa_reference": {}}})
         (HOME / "hermetic" / "aux-routing.json").unlink(missing_ok=True)
         return self

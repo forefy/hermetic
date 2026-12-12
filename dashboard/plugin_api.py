@@ -722,11 +722,11 @@ async def config_raw(profile: Optional[str] = None):
 async def config_raw_save(payload: Dict[str, Any] = Body(default={}), profile: Optional[str] = None):
     """Replace config.yaml with reviewed text, the way Hermes' own config editor saves."""
     def _run():
-        import hermes_yaml
+        from hermes_yaml import safe_load
         from hermes_cli.config import save_config
         try:
-            parsed = hermes_yaml.safe_load(str((payload or {}).get("yaml_text") or ""))
-        except hermes_yaml.YAMLError as exc:
+            parsed = safe_load(str((payload or {}).get("yaml_text") or ""))
+        except Exception as exc:  # the loader's own parse error, which Hermes does not publish by name
             return {"ok": False, "error": "Invalid YAML: %s" % exc}
         if not isinstance(parsed, dict):
             return {"ok": False, "error": "YAML must be a mapping"}
@@ -1005,7 +1005,7 @@ def _write_state(state):
 
 
 def _aux_task_names():
-    from hermes_cli.config_defaults import DEFAULT_CONFIG
+    from hermes_cli.config import DEFAULT_CONFIG
     aux = DEFAULT_CONFIG.get("auxiliary") or {}
     return [k for k, v in aux.items() if isinstance(v, dict) and k not in _AUX_SKIP]
 
@@ -3439,9 +3439,9 @@ _hdr_paths, _hdr_hosts = _HDR.paths, _HDR.hosts
 
 def _hdr_yaml(path):
     """A YAML file through Hermes' own loader (its venv has no PyYAML)."""
-    from utils import fast_safe_load
+    from hermes_yaml import safe_load
     with open(path, encoding="utf-8") as f:
-        return fast_safe_load(f) or {}
+        return safe_load(f) or {}
 
 
 def _hdr_root(p):
@@ -3527,8 +3527,8 @@ def _hdr_plugins(home, cfg):
     enabled, disabled = set(pl.get("enabled") or []), set(pl.get("disabled") or [])
     roots = [(home / "plugins", "installed")]
     try:
-        import hermes_cli as _hc
-        roots.append((Path(_hc.__file__).resolve().parent.parent / "plugins", "bundled"))
+        import hermes_constants as _hc  # a module at the root of Hermes' checkout, beside plugins/
+        roots.append((Path(_hc.__file__).resolve().parent / "plugins", "bundled"))
     except Exception:
         pass
     reg_hook = _aai_re.compile(r"register_hook\(\s*['\"]([a-z_]+)['\"]")

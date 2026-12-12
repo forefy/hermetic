@@ -747,30 +747,54 @@ function modelKey(yaml, key) {
 }
 
 // Where the main model's calls go: model.base_url, else the address of the provider the config defines
-// itself under providers: (say a Nous Portal API key added as "nous-key"), matched by name whatever the case.
+// itself under providers: (say a Nous Portal API key added as "nous-key") or in the older
+// custom_providers: list, matched by name whatever the case.
 function modelBaseUrl(yaml) {
   const own = modelKey(yaml, 'base_url')
   const name = modelKey(yaml, 'provider').toLowerCase()
   if (own || !name || name === 'auto') return own
+  const clean = s => s.replace(/#.*$/, '').replace(/['"]/g, '').trim()
   const block = yamlBlock(yaml, 'providers')
   const first = block.find(x => /^\s+\S/.test(x))
   const depth = first ? first.match(/^\s+/)[0] : '  '
-  const start = block.findIndex(x => x.startsWith(depth) && !/^\s/.test(x.slice(depth.length)) && x.slice(depth.length).split(':')[0].replace(/['"]/g, '').trim().toLowerCase() === name)
-  if (start < 0) return ''
-  const entry = []
-  for (let j = start + 1; j < block.length && !(block[j].startsWith(depth) && /^\S/.test(block[j].slice(depth.length))); j++) entry.push(block[j])
-  const inner = (entry.find(x => /^\s+\S/.test(x)) || '').match(/^\s*/)[0]
-  const value = key => { const l = entry.find(x => x.startsWith(inner + key + ':')); return l ? l.split(':').slice(1).join(':').replace(/#.*$/, '').replace(/['"]/g, '').trim() : '' }
-  return value('base_url') || value('api')
+  const start = block.findIndex(x => x.startsWith(depth) && !/^\s/.test(x.slice(depth.length)) && clean(x.slice(depth.length).split(':')[0]).toLowerCase() === name)
+  if (start >= 0) {
+    const entry = []
+    for (let j = start + 1; j < block.length && !(block[j].startsWith(depth) && /^\S/.test(block[j].slice(depth.length))); j++) entry.push(block[j])
+    const inner = (entry.find(x => /^\s+\S/.test(x)) || '').match(/^\s*/)[0]
+    const value = key => { const l = entry.find(x => x.startsWith(inner + key + ':')); return l ? clean(l.split(':').slice(1).join(':')) : '' }
+    return value('base_url') || value('api')
+  }
+  // the older list: one "- name: ..." item per provider, its keys at the depth of the item's first key
+  const items = []
+  let dash = -1
+  for (const line of yamlBlock(yaml, 'custom_providers')) {
+    const m = /^(\s*)(-\s+)?([\w-]+):(.*)$/.exec(line)
+    if (!m) continue
+    if (m[2] && dash < 0) dash = m[1].length
+    if (m[2] && m[1].length === dash) items.push({ depth: m[1].length + m[2].length, keys: {} })
+    const item = items[items.length - 1]
+    if (item && m[1].length + (m[2] || '').length === item.depth) item.keys[m[3]] = clean(m[4])
+  }
+  const hit = items.find(x => String(x.keys.name || '').toLowerCase() === name)
+  return (hit && hit.keys.base_url) || ''
+}
+
+// Is an address on a provider's own site (the site itself or a name under it)? A look-alike
+// such as not-openrouter.ai.example is not.
+function onSite(url, site) {
+  let host = ''
+  try { host = new URL(String(url).trim()).hostname.toLowerCase() } catch { return false }
+  return host === site || host.endsWith('.' + site)
 }
 
 function configUsesNous(yaml) {
-  return modelKey(yaml, 'provider').toLowerCase() === 'nous' || /nousresearch\.com/i.test(modelBaseUrl(yaml))
+  return modelKey(yaml, 'provider').toLowerCase() === 'nous' || onSite(modelBaseUrl(yaml), 'nousresearch.com')
 }
 
 function configUsesOpenRouter(yaml) {
   const provider = modelKey(yaml, 'provider').toLowerCase()
-  if (provider === 'openrouter' || /openrouter\.ai/i.test(modelBaseUrl(yaml))) return true
+  if (provider === 'openrouter' || onSite(modelBaseUrl(yaml), 'openrouter.ai')) return true
   if (!provider || provider === 'auto') return null
   return false
 }

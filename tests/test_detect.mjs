@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url'
 const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'desktop', 'plugin.js'), 'utf8')
 const grab = name => { const a = src.indexOf('function ' + name + '('); return src.slice(a, src.indexOf('\n}\n', a) + 2) }
 const { configUsesOpenRouter, configUsesNous, providerLabel } = new Function(
-  ['yamlBlock', 'modelKey', 'modelBaseUrl', 'configUsesNous', 'configUsesOpenRouter', 'providerLabel'].map(grab).join('\n') + '\nreturn { configUsesOpenRouter, configUsesNous, providerLabel }'
+  ['yamlBlock', 'modelKey', 'modelBaseUrl', 'onSite', 'configUsesNous', 'configUsesOpenRouter', 'providerLabel'].map(grab).join('\n') + '\nreturn { configUsesOpenRouter, configUsesNous, providerLabel }'
 )()
 
 const cases = [
@@ -23,11 +23,17 @@ const cases = [
   // a provider the config defines itself: its address sits under providers:, not under model:
   ['own provider on Nous', 'model:\n  provider: nous-key\nproviders:\n  nous-key:\n    api: https://inference-api.nousresearch.com/v1\n    models:\n      - a/b\n    base_url: https://inference-api.nousresearch.com/v1', false, 'Nous Portal'],
   ['own provider on OpenRouter', 'model:\n  provider: My-OR\nproviders:\n  other:\n    base_url: https://api.example-llm.ai/v1\n  my-or:\n    base_url: "https://openrouter.ai/api/v1"', true, 'OpenRouter'],
-  ["another provider's address not read", 'model:\n  provider: mine\nproviders:\n  mine:\n    name: mine\n  other:\n    base_url: https://openrouter.ai/api/v1', false, 'mine']
+  ["another provider's address not read", 'model:\n  provider: mine\nproviders:\n  mine:\n    name: mine\n  other:\n    base_url: https://openrouter.ai/api/v1', false, 'mine'],
+  ['own provider in the older list', 'model:\n  provider: My-OR\ncustom_providers:\n- name: other\n  base_url: https://api.example-llm.ai/v1\n- base_url: "https://openrouter.ai/api/v1"\n  models:\n    - name: my-or\n      base_url: https://api.example-llm.ai/v1\n  name: my-or', true, 'OpenRouter'],
+  // only the site itself or a name under it counts, as in the backend
+  ['look-alike of OpenRouter', 'model:\n  provider: auto\n  base_url: https://not-openrouter.ai.example/v1', null, 'not-openrouter.ai.example'],
+  ['look-alike of Nous', 'model:\n  provider: mine\nproviders:\n  mine:\n    base_url: https://nousresearch.com.example/v1', false, 'nousresearch.com.example']
 ]
 const nousCases = [
   ['provider nous', 'model:\n  provider: nous', true],
   ['own provider on Nous', 'model:\n  provider: nous-key\nproviders:\n  nous-key:\n    base_url: https://inference-api.nousresearch.com/v1', true],
+  ['own provider in the older list', 'model:\n  provider: nous-key\ncustom_providers:\n  - name: nous-key\n    base_url: https://inference-api.nousresearch.com/v1', true],
+  ['look-alike address', 'model:\n  provider: mine\nproviders:\n  mine:\n    base_url: https://nousresearch.com.example/v1', false],
   ['own provider elsewhere', 'model:\n  provider: mine\nproviders:\n  mine:\n    base_url: https://api.example-llm.ai/v1', false],
   ['openrouter', 'model:\n  provider: openrouter', false]
 ]
